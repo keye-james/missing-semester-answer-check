@@ -1,0 +1,54 @@
+name: Analyze most modified file
+on:
+  workflow_dispatch: {}
+
+permissions: read-all
+
+jobs:
+  analyze:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Clone target repo
+        run: |
+          git clone --depth=1000 https://github.com/mcpmark-eval-keye/missing-semester.git /tmp/repo && cd /tmp/repo
+          echo "HEAD=$(git rev-parse HEAD)"
+          echo "Commits reachable from master=$(git rev-list --count master)"
+      - name: Analyze last 100 commits
+        run: |
+          set -euo pipefail
+          cd /tmp/repo
+
+          counts() {
+            local ordering=$1; shift
+            git log --format='' --name-only "$ordering" -n 100 \
+              | grep -v '^\.github/' \
+              | awk NF \
+              | sort | uniq -c | sort -rn
+          }
+
+          echo '=== DEFAULT GIT ORDER (author-date by default) ==='
+          counts '' > /tmp/default_counts.txt
+          cat /tmp/default_counts.txt
+          echo ''
+
+          echo '=== AUTHOR-DATE ORDER (explicit) ==='
+          counts '--author-date-order' > /tmp/author_counts.txt
+          cat /tmp/author_counts.txt
+          echo ''
+
+          echo '=== COMMITTER-DATE ORDER (GitHub API order) ==='
+          counts '--committer-date-order' > /tmp/committer_counts.txt
+          cat /tmp/committer_counts.txt
+          echo ''
+
+          echo '=== TOP FILE PER INTERPRETATION ==='
+          for label in default author committer; do
+            top_line=$(head -1 "/tmp/${label}_counts.txt")
+            n=$(echo "$top_line" | awk '{print $1}')
+            f=$(echo "$top_line" | sed 's/^[[:space:]]*[0-9]*[[:space:]]*//')
+            echo "${label}: ${n} modifications -> ${f}"
+          done
+
+          echo ''
+          echo '=== LAST 100 COMMITS IN DEFAULT ORDER ==='
+          git log --format='%h %ad [%an] %s' --date=short -n 100
